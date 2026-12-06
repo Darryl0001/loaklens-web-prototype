@@ -1,6 +1,6 @@
 # Lokalens React
 
-This is the React, TypeScript, and Tailwind CSS port of the Lokalens Flutter prototype in the parent directory. It uses the original font and artwork from `../assets` and the same in-memory demo catalog. Keep this directory alongside the Flutter project when installing or building. The production build bundles the assets it uses.
+This is the React, TypeScript, and Tailwind CSS port of the Lokalens Flutter prototype. It uses the same in-memory demo catalog. The images, Inter font, and favicon are bundled from `assets/`. The icons and font licenses are in `public/fonts/`. The React project can build independently of the Flutter project.
 
 ## Run
 
