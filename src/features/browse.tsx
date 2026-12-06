@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { asset } from '../data/assets';
 import type { DemoStore } from '../data/demo_store';
 import { categories } from '../data/fixtures';
@@ -21,11 +21,7 @@ export function Browse({ store }: { store: DemoStore }) {
         <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products" aria-label="Search products" enterKeyHint="search" />
         {query && <IconButton icon="close_rounded" label="Clear search" onClick={() => setQuery('')} />}
       </div>
-      <div className="categories mt-3" aria-label="Categories">
-        {[{ id: undefined, name: 'All' }, ...categories].map(({ id, name }) =>
-          <button type="button" className="chip" aria-pressed={category === id} key={name}
-            onClick={() => setCategory(category === id ? undefined : id)}>{name}</button>)}
-      </div>
+      <CategoryFilters category={category} select={setCategory} />
       {!query.trim() && category === undefined && <div className="browse-banner mt-2">
         <h2>Good finds are closer than you&nbsp;think</h2>
         <img src={asset('assets/browse/nearby-finds.png')} alt="" />
@@ -47,4 +43,32 @@ export function Browse({ store }: { store: DemoStore }) {
       </button>)}
     </div> : <Empty>No products match these filters.</Empty>}
   </section>;
+}
+
+function CategoryFilters({ category, select }: { category?: number; select: (id?: number) => void }) {
+  const list = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState(0);
+  const [scroll, setScroll] = useState({ max: 0, thumb: 100 });
+
+  useLayoutEffect(() => {
+    const element = list.current!;
+    const observer = new ResizeObserver(() => {
+      const { clientWidth, scrollWidth } = element;
+      setScroll({ max: scrollWidth - clientWidth, thumb: scrollWidth ? 100 * clientWidth / scrollWidth : 100 });
+      setPosition(element.scrollLeft);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  return <div className="category-strip mt-3">
+    <div className="categories" aria-label="Categories" ref={list} onScroll={(event) => setPosition(event.currentTarget.scrollLeft)}>
+      {[{ id: undefined, name: 'All' }, ...categories].map(({ id, name }) =>
+        <button type="button" className="chip" aria-pressed={category === id} key={name}
+          onClick={() => select(category === id ? undefined : id)}>{name}</button>)}
+    </div>
+    {scroll.max > 0 && <input type="range" className="category-scrollbar" aria-label="Scroll categories" min={0} max={scroll.max}
+      value={position} style={{ '--thumb-width': `${scroll.thumb}%` } as CSSProperties}
+      onChange={(event) => { list.current!.scrollLeft = event.currentTarget.valueAsNumber; }} />}
+  </div>;
 }

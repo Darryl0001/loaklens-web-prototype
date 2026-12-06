@@ -48,7 +48,9 @@ export function Business({ store }: { store: DemoStore }) {
   if (shop.review === 'pending') return <section className="scroll-region">
     <div className="business-stage pt-[30px]">
       <Heading>Shop application</Heading>
-      <p className="title-md mt-3.5 flex items-center gap-2.5 text-[20px]"><Icon name="storefront_outlined" className="text-muted" />{shop.name}</p>
+      <p className="title-md mt-3.5 flex items-center gap-2.5 text-[20px]">
+        <Icon name="storefront_outlined" className="text-muted" /><span>{shop.name}</span>
+      </p>
       <div className="business-message business-message-offset">
         <span className="grid size-[72px] place-items-center rounded-full bg-[#fff2de] text-[#ae630e]"><Icon name="schedule_rounded" size={43} /></span>
         <h2 className="head-sm mt-3 font-bold">Pending review</h2>

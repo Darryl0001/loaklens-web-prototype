@@ -83,6 +83,26 @@ test('desktop moderation opens directly and can hide and restore catalog records
   await expect(page.getByRole('button', { name: /Mini Rice Cooker.*Published.*Visible/ })).toBeVisible();
 });
 
+test('a new shopper can register and submit a shop application', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Profile', exact: true }).click();
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await page.getByLabel('Full name').fill('Sam Santos');
+  await page.getByLabel('Email address').fill('sam@example.com');
+  await page.getByLabel('Password', { exact: true }).fill('shopper-demo');
+  await page.getByLabel('Confirm password', { exact: true }).fill('shopper-demo');
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sam Santos' })).toBeVisible();
+  await page.getByRole('button', { name: 'Set up your shop', exact: true }).click();
+  await page.getByRole('button', { name: 'Set up your shop', exact: true }).click();
+  await page.getByLabel('Shop name').fill('Sam’s Local Finds');
+  await page.getByLabel('Shop address').fill('Quezon City');
+  await page.getByLabel('Business phone').fill('+63 2 8555 0149');
+  await page.getByRole('button', { name: 'Submit for review' }).click();
+  await expect(page.getByRole('heading', { name: 'Pending review' })).toBeVisible();
+  await expect(page.getByText('Sam’s Local Finds', { exact: true })).toBeVisible();
+});
+
 test('admin approves an application and the owner can publish a product', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Profile', exact: true }).click();

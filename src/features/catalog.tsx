@@ -25,7 +25,7 @@ export function Preview({ store, id }: { store: DemoStore; id: number }) {
     <header className="flex shrink-0 items-center pb-2 pr-3 pl-5">
       <h2 className="title-lg line-clamp-2 grow">{product?.name ?? 'Product preview'}</h2>
       {product && <FavoriteButton store={store} id={id} />}
-      <IconButton label="Close preview" icon="close_rounded" onClick={nav.back} />
+      <IconButton label="Close preview" icon="close_rounded" className="text-muted" onClick={nav.back} />
     </header>
     {listing && product ? <>
       <div className="min-h-0 overflow-y-auto px-5 pb-3.5">
