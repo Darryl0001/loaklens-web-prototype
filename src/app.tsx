@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { DemoStore } from './data/demo_store';
 import { About, AccessForm, EditProfile, Favorites, Profile, Settings } from './features/account';
 import { Admin, AdminRecord } from './features/admin';
@@ -7,11 +7,11 @@ import { Business, ProductForm, ShopForm, ShopIntro } from './features/business'
 import { Preview, ProductPage, Results, ShopPage } from './features/catalog';
 import { Chat, ChatHistory, newThread, type Thread } from './features/chat';
 import { Icon, type IconName } from './shared/icon';
+import { useMotionCompletion } from './shared/motion';
 import { NavigationContext, useNavigation, type Route, type Tab } from './shared/navigation';
+import { isModal, useRouteHistory } from './shared/route_history';
 import { AppBar } from './shared/ui';
 
-interface Entry { id: number; route: Route }
-const modalTypes = new Set(['preview', 'history', 'about']);
 const tabs: { id: Tab; label: string; normal: IconName; active: IconName }[] = [
   { id: 'chat', label: 'Chat', normal: 'chat_bubble_outline_rounded', active: 'chat_bubble_rounded' },
   { id: 'browse', label: 'Browse', normal: 'grid_view_outlined', active: 'grid_view_rounded' },
@@ -23,59 +23,67 @@ export function App() {
   const [store] = useState(() => new DemoStore());
   useSyncExternalStore(store.subscribe, store.snapshot);
   const [directAdmin] = useState(() => location.pathname.replace(/\/$/, '') === '/admin');
-  const [stack, setStack] = useState<Entry[]>(() => directAdmin ? [{ id: 0, route: { type: 'admin' } }] : []);
+  const { stack, modal, closingModal, page, pageMotion, navigate, back, finishPageMotion, finishClosingModal, modalFocus } = useRouteHistory();
   const [tab, setTab] = useState<Tab>('chat');
   const [thread, setThread] = useState(() => newThread(0));
   const [recent, setRecent] = useState<Thread[]>([]);
   const threadCounter = useRef(1);
-  const counter = useRef(1);
-  const session = useRef(performance.timeOrigin);
-  const active = stack.at(-1);
-  const modal = !!active && modalTypes.has(active.route.type);
-  const page = modal ? stack.at(-2) : active;
+  const shell = useRef<HTMLDivElement>(null);
   const selected = tab === 'business' && !store.accountShop ? 'chat' : tab;
+  const overlay = modal ?? closingModal;
+  const pages = stack.filter((entry) => !isModal(entry));
+  const previousPage = pageMotion?.from;
+  if (previousPage && !pages.some(({ id }) => id === previousPage.id)) pages.push(previousPage);
 
   useEffect(() => {
     if (!store.accountShop && tab === 'business') setTab('chat');
   }, [store.accountShop, tab]);
 
-  useEffect(() => {
-    function pop(event: PopStateEvent) {
-      const state = event.state;
-      if (state?.lokalens === session.current) setStack(state.stack);
-      else setStack(location.pathname === '/admin' ? [{ id: 0, route: { type: 'admin' } }] : []);
+  useLayoutEffect(() => {
+    if (modal) return;
+    const focus = modalFocus.current;
+    const activeFrame = shell.current?.querySelector<HTMLElement>('[data-page-active]');
+    if (closingModal) {
+      modalFocus.current = null;
+      if (focus?.id === closingModal.id && focus.pageId === page?.id && activeFrame?.contains(focus.trigger)) {
+        focus.trigger.focus({ preventScroll: true });
+        return;
+      }
     }
-    window.addEventListener('popstate', pop);
-    return () => window.removeEventListener('popstate', pop);
-  }, []);
+    const focused = document.activeElement;
+    if ((pageMotion || closingModal) && !activeFrame?.contains(focused)) activeFrame?.focus({ preventScroll: true });
+  }, [closingModal, modal, modalFocus, page?.id, pageMotion]);
 
-  function navigate(route: Route, replace = false) {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    const entry = { id: counter.current++, route };
-    const next = [...(replace ? stack.slice(0, -1) : stack), entry];
-    const path = next.some((item) => item.route.type === 'admin') ? '/admin' : '/';
-    if (replace) history.replaceState({ lokalens: session.current, stack: next }, '', path);
-    else history.pushState({ lokalens: session.current, stack: next }, '', path);
-    setStack(next);
+  const completePage = useCallback(() => {
+    if (pageMotion) finishPageMotion(pageMotion);
+  }, [finishPageMotion, pageMotion]);
+  const completeModal = useCallback(() => {
+    if (closingModal) finishClosingModal(closingModal);
+  }, [closingModal, finishClosingModal]);
+
+  function motionFor(id?: number) {
+    if (pageMotion?.direction === 'forward' && pageMotion.to?.id === id) return 'enter';
+    if (pageMotion?.direction === 'back' && pageMotion.from?.id === id) return 'exit';
   }
 
   const navigation = {
     open: (route: Route) => navigate(route),
     replace: (route: Route) => navigate(route, true),
-    back: () => history.back(),
-    finishShopSetup: () => { setTab('business'); history.go(-2); },
+    back: () => back(),
+    finishShopSetup: () => { setTab('business'); back(2); },
   };
 
   return <NavigationContext.Provider value={navigation}>
-    <div className="app-shell">
-      {!directAdmin && <div className="layer" hidden={!!page} inert={modal}>
+    <div className="app-shell" ref={shell}>
+      {!directAdmin && <PageFrame active={!page} blocked={!!modal} visible={!page || (!!pageMotion && !previousPage)}
+        motion={motionFor()} complete={completePage}>
         <main className="relative min-h-0 grow">
-          <div className="layer" hidden={selected !== 'chat'}><Chat store={store} thread={thread}
+          <div className="layer tab-layer" hidden={selected !== 'chat'}><Chat store={store} thread={thread}
             activate={(item) => setRecent((items) => [item, ...items.filter((previous) => previous !== item)])}
             startNew={() => setThread(newThread(threadCounter.current++))} /></div>
-          <div className="layer" hidden={selected !== 'browse'}><Browse store={store} /></div>
-          {store.accountShop && <div className="layer" hidden={selected !== 'business'}><Business key={store.accountShop.owner_id} store={store} /></div>}
-          <div className="layer" hidden={selected !== 'profile'}><Profile store={store} /></div>
+          <div className="layer tab-layer" hidden={selected !== 'browse'}><Browse store={store} /></div>
+          {store.accountShop && <div className="layer tab-layer" hidden={selected !== 'business'}><Business key={store.accountShop.owner_id} store={store} /></div>}
+          <div className="layer tab-layer" hidden={selected !== 'profile'}><Profile store={store} /></div>
         </main>
         <nav className="bottom-nav" aria-label="Main navigation">
           <div className="bottom-tabs">
@@ -92,29 +100,46 @@ export function App() {
               </button>)}
           </div>
         </nav>
-      </div>}
-      {stack.filter(({ route }) => !modalTypes.has(route.type)).map((entry) =>
-        <div className="layer" key={entry.id} hidden={entry !== page} inert={modal}>
+      </PageFrame>}
+      {pages.map((entry) =>
+        <PageFrame key={entry.id} active={entry.id === page?.id} blocked={!!modal}
+          visible={entry.id === page?.id || entry.id === previousPage?.id} motion={motionFor(entry.id)} complete={completePage}>
           <RouteContent route={entry.route} store={store} directAdmin={entry.id === 0} />
-        </div>,
+        </PageFrame>,
       )}
-      {modal && active && <Modal key={active.id} type={active.route.type} close={navigation.back}>
-        {active.route.type === 'history' && <ChatHistory threads={recent} current={thread} choose={setThread} />}
-        {active.route.type === 'preview' && <Preview store={store} id={active.route.id} />}
-        {active.route.type === 'about' && <About />}
+      {overlay && <Modal key={overlay.id} type={overlay.route.type} closing={!modal} close={navigation.back} complete={completeModal}>
+        {overlay.route.type === 'history' && <ChatHistory threads={recent} current={thread} choose={setThread} />}
+        {overlay.route.type === 'preview' && <Preview store={store} id={overlay.route.id} />}
+        {overlay.route.type === 'about' && <About />}
       </Modal>}
     </div>
   </NavigationContext.Provider>;
 }
 
-function Modal({ type, close, children }: { type: Route['type']; close: () => void; children: React.ReactNode }) {
+function PageFrame({ active, blocked, visible, motion, complete, children }: {
+  active: boolean; blocked: boolean; visible: boolean; motion?: 'enter' | 'exit'; complete: () => void; children: ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { ref.current?.focus(); }, []);
+  useMotionCompletion(ref, !!motion, complete);
+  return <div ref={ref} className="layer page-frame" tabIndex={-1} hidden={!visible} inert={!active || blocked}
+    aria-hidden={!active || blocked || undefined}
+    data-page-active={active || undefined} data-page-motion={motion}>{children}</div>;
+}
+
+function Modal({ type, close, closing, complete, children }: {
+  type: Route['type']; close: () => void; closing: boolean; complete: () => void; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useMotionCompletion(ref, closing, complete, true);
+  useLayoutEffect(() => {
+    if (!closing) ref.current?.focus({ preventScroll: true });
+  }, [closing]);
   return <div ref={ref} className={`modal-overlay modal-${type}`} role="dialog" aria-modal="true" tabIndex={-1}
+    data-closing={closing || undefined} inert={closing} aria-hidden={closing || undefined}
     aria-label={type === 'history' ? 'Chat history' : type === 'preview' ? 'Product preview' : 'About Lokalens'}
     onClick={(event) => { if (event.target === event.currentTarget) close(); }}
     onKeyDown={(event) => {
-      if (event.key === 'Escape') close();
+      if (event.key === 'Escape') { event.preventDefault(); close(); }
       if (event.key !== 'Tab') return;
       const buttons = ref.current?.querySelectorAll<HTMLElement>('button:not([disabled]):not([tabindex="-1"]), a[href]');
       if (!buttons?.length) return;
@@ -125,7 +150,7 @@ function Modal({ type, close, children }: { type: Route['type']; close: () => vo
       } else if (!event.shiftKey && document.activeElement === last) {
         event.preventDefault(); first.focus();
       }
-    }}>{children}</div>;
+    }}><div className="modal-scrim" aria-hidden="true" />{children}</div>;
 }
 
 function RouteContent({ route, store, directAdmin }: { route: Route; store: DemoStore; directAdmin: boolean }) {

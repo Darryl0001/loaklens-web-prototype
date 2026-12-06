@@ -1,3 +1,4 @@
+import { useRef, type PointerEvent } from 'react';
 import type { DemoStore } from '../data/demo_store';
 import { availabilityLabel, formatPrice, resultCount, type Product, type SearchResult, type Shop } from '../data/models';
 import { Icon } from '../shared/icon';
@@ -16,10 +17,54 @@ export function Preview({ store, id }: { store: DemoStore; id: number }) {
   const nav = useNavigation();
   const listing = store.publicListing(id);
   const product = listing?.product;
-  return <div className="preview-sheet">
-    <button type="button" className="drag-handle" tabIndex={-1} aria-label="Close product preview" onClick={nav.back}
-      onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); }}
-      onPointerUp={(event) => { if (event.clientY > event.currentTarget.getBoundingClientRect().bottom + 24) nav.back(); }}>
+  const sheet = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ pointer: number; startY: number; startTime: number; offset?: number } | null>(null);
+  const ignoreClick = useRef(false);
+
+  function startDrag(event: PointerEvent<HTMLButtonElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    ignoreClick.current = false;
+    drag.current = { pointer: event.pointerId, startY: event.clientY, startTime: event.timeStamp };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveDrag(event: PointerEvent<HTMLButtonElement>) {
+    const gesture = drag.current;
+    const panel = sheet.current;
+    if (!gesture || gesture.pointer !== event.pointerId || !panel) return;
+    const distance = event.clientY - gesture.startY;
+    if (Math.abs(distance) <= 6 && gesture.offset === undefined) return;
+    if (gesture.offset === undefined) {
+      const transform = getComputedStyle(panel).transform;
+      gesture.offset = transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m42;
+      panel.dataset.dragging = 'true';
+    }
+    panel.style.setProperty('--sheet-drag-y', `${Math.max(0, gesture.offset + distance)}px`);
+  }
+
+  function finishDrag(event: PointerEvent<HTMLButtonElement>, released: boolean) {
+    const gesture = drag.current;
+    if (!gesture || gesture.pointer !== event.pointerId) return;
+    drag.current = null;
+    const distance = event.clientY - gesture.startY;
+    const elapsed = Math.max(1, event.timeStamp - gesture.startTime);
+    const dismiss = released && (distance >= 80 || (distance >= 32 && distance / elapsed > 0.55));
+    ignoreClick.current = gesture.offset !== undefined || Math.abs(distance) > 6 || dismiss;
+    if (sheet.current) {
+      delete sheet.current.dataset.dragging;
+      if (!dismiss) sheet.current.style.removeProperty('--sheet-drag-y');
+    }
+    if (dismiss) nav.back();
+  }
+
+  return <div className="preview-sheet" ref={sheet}>
+    <button type="button" className="drag-handle" tabIndex={-1} aria-label="Close product preview"
+      onClick={() => {
+        if (!ignoreClick.current) nav.back();
+        ignoreClick.current = false;
+      }}
+      onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={(event) => finishDrag(event, true)}
+      onPointerCancel={(event) => finishDrag(event, false)} onLostPointerCapture={(event) => finishDrag(event, false)}>
       <span />
     </button>
     <header className="flex shrink-0 items-center pb-2 pr-3 pl-5">
@@ -28,7 +73,7 @@ export function Preview({ store, id }: { store: DemoStore; id: number }) {
       <IconButton label="Close preview" icon="close_rounded" className="text-muted" onClick={nav.back} />
     </header>
     {listing && product ? <>
-      <div className="min-h-0 overflow-y-auto px-5 pb-3.5">
+      <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-3.5">
         {product.photo && <div className="mb-3.5 h-[196px] overflow-hidden rounded-2xl"><ProductPhoto path={product.photo} name={product.name} contain /></div>}
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <span className={product.price === null ? 'body-sm text-muted' : 'title-md'}>{formatPrice(product.price)}</span>

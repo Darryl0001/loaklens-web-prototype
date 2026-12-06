@@ -57,7 +57,8 @@ function Conversation({ store, thread, activate }: { store: DemoStore; thread: T
 
   useLayoutEffect(() => {
     if (!follow.current || !scroll.current) return;
-    scroll.current.scrollTo({ top: scroll.current.scrollHeight, behavior: 'smooth' });
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scroll.current.scrollTo({ top: scroll.current.scrollHeight, behavior: reduceMotion ? 'instant' : 'smooth' });
     follow.current = false;
   });
 
