@@ -1,4 +1,20 @@
-import { expect, test } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { expect, test, type Page } from '@playwright/test';
+
+const password = 'playwright-only-password';
+
+async function createShopper(page: Page, display_name: string) {
+  const email = `shopper-${randomUUID()}@example.com`;
+  const response = await page.request.post('/api/v1/auth/register', { data: { email, password, display_name } });
+  expect(response.status()).toBe(201);
+  return { email, token: (await response.json()).access_token as string };
+}
+
+async function signIn(page: Page, email: string) {
+  await page.getByLabel('Email address').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+}
 
 test('guest search handles zero, three, and four matches, with chat history', async ({ page }) => {
   await page.goto('/');
@@ -49,6 +65,7 @@ test('browser Back and in-app Back restore Browse filter values and scroll', asy
 });
 
 test('shopper sign-in carries guest favorites into Profile', async ({ page }) => {
+  const shopper = await createShopper(page, 'Alex Reyes');
   await page.goto('/');
   await page.getByRole('button', { name: 'Rice cooker under ₱1,500' }).click();
   await page.getByRole('button', { name: /Everyday Rice Cooker/ }).click();
@@ -60,8 +77,10 @@ test('shopper sign-in carries guest favorites into Profile', async ({ page }) =>
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: 'Profile', exact: true }).click();
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: 'Use demo account' }).click();
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await signIn(page, shopper.email);
+  await expect(page.getByRole('heading', { name: 'Alex Reyes' })).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Profile', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Alex Reyes' })).toBeVisible();
   await page.getByRole('button', { name: /Favorites/ }).click();
   await expect(page.getByRole('button', { name: /Everyday Rice Cooker/ })).toBeVisible();
@@ -70,8 +89,7 @@ test('shopper sign-in carries guest favorites into Profile', async ({ page }) =>
 test('desktop moderation opens directly and can hide and restore catalog records', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/admin');
-  await page.getByRole('button', { name: 'Use demo account' }).click();
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await signIn(page, 'admin@lokalens.dev');
   await page.getByRole('button', { name: 'Moderation', exact: true }).click();
   await page.getByRole('button', { name: 'Products', exact: true }).click();
   await page.getByLabel('Search records').fill('mini rice cooker');
@@ -81,6 +99,14 @@ test('desktop moderation opens directly and can hide and restore catalog records
   await expect(page.getByRole('button', { name: /Mini Rice Cooker.*Published.*Hidden/ })).toBeVisible();
   await page.getByRole('button', { name: 'Restore', exact: true }).click();
   await expect(page.getByRole('button', { name: /Mini Rice Cooker.*Published.*Visible/ })).toBeVisible();
+});
+
+test('the local demo button starts an admin session and supports sign-out', async ({ page }) => {
+  await page.goto('/admin');
+  await page.getByRole('button', { name: 'Use demo account' }).click();
+  await expect(page.getByRole('heading', { name: 'Business review' })).toBeVisible();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Use demo account' })).toBeVisible();
 });
 
 test('a new shopper can register and submit a shop application', async ({ page }) => {
@@ -104,21 +130,25 @@ test('a new shopper can register and submit a shop application', async ({ page }
 });
 
 test('admin approves an application and the owner can publish a product', async ({ page }) => {
+  const shopper = await createShopper(page, 'Sampaguita Owner');
+  const name = 'Sampaguita Test Shop';
+  const application = await page.request.post('/api/v1/owner/shop', {
+    headers: { Authorization: `Bearer ${shopper.token}` },
+    data: { name, address: 'Makati', phone: '+63 2 8555 0146' },
+  });
+  expect(application.status()).toBe(201);
   await page.goto('/');
   await page.getByRole('button', { name: 'Profile', exact: true }).click();
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByLabel('Email address').fill('pending@lokalens.example');
-  await page.getByLabel('Password', { exact: true }).fill('lokalens-demo');
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await signIn(page, shopper.email);
   await page.getByRole('button', { name: 'Business', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Pending review' })).toBeVisible();
   await page.getByRole('button', { name: 'Profile', exact: true }).click();
-  await page.getByRole('button', { name: 'Admin demo' }).click();
-  await page.getByRole('button', { name: 'Use demo account' }).click();
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.getByRole('button', { name: /Sampaguita Homeware/ }).click();
+  await page.getByRole('button', { name: 'Admin', exact: true }).click();
+  await signIn(page, 'admin@lokalens.dev');
+  await page.getByRole('button', { name: new RegExp(name) }).click();
   await page.getByRole('button', { name: 'Approve', exact: true }).click();
-  await expect(page.getByText('The review queue is empty.')).toBeVisible();
+  await expect(page.getByRole('button', { name: new RegExp(name) })).toHaveCount(0);
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: 'Business', exact: true }).click();
   await page.getByRole('button', { name: 'Continue to My shop' }).click();
@@ -126,6 +156,8 @@ test('admin approves an application and the owner can publish a product', async 
   await page.getByLabel('Product name').fill('Seagrass Tray');
   await page.getByLabel('Description', { exact: true }).fill('A handwoven serving tray.');
   await page.getByLabel('Category').selectOption({ label: 'Home' });
+  await page.getByLabel('Choose photo').setInputFiles('assets/products/woven_storage_basket.jpg');
+  await expect(page.getByRole('img', { name: 'Photo preview' })).toBeVisible();
   await page.getByLabel('Price in PHP (required)').fill('680.50');
   await page.getByLabel('Availability', { exact: true }).selectOption({ label: 'In stock' });
   await page.getByRole('button', { name: 'Save and publish' }).click();
@@ -133,4 +165,7 @@ test('admin approves an application and the owner can publish a product', async 
   await page.getByRole('button', { name: 'Browse', exact: true }).click();
   await page.getByRole('textbox', { name: 'Search products' }).fill('Seagrass Tray');
   await expect(page.getByRole('button', { name: /Seagrass Tray.*₱680.50/ })).toBeVisible();
+  await page.getByRole('button', { name: /Seagrass Tray.*₱680.50/ }).click();
+  await expect.poll(() => page.getByRole('img', { name: 'Seagrass Tray' }).evaluate((image) =>
+    (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
 });

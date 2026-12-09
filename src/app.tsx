@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { DemoStore } from './data/demo_store';
+import { ApiStore } from './data/api_store';
 import { About, AccessForm, EditProfile, Favorites, Profile, Settings } from './features/account';
 import { Admin, AdminRecord } from './features/admin';
 import { Browse } from './features/browse';
@@ -20,7 +20,7 @@ const tabs: { id: Tab; label: string; normal: IconName; active: IconName }[] = [
 ];
 
 export function App() {
-  const [store] = useState(() => new DemoStore());
+  const [store] = useState(() => new ApiStore());
   useSyncExternalStore(store.subscribe, store.snapshot);
   const [directAdmin] = useState(() => location.pathname.replace(/\/$/, '') === '/admin');
   const { stack, modal, closingModal, page, pageMotion, navigate, back, finishPageMotion, finishClosingModal, modalFocus } = useRouteHistory();
@@ -38,6 +38,13 @@ export function App() {
   useEffect(() => {
     if (!store.accountShop && tab === 'business') setTab('chat');
   }, [store.accountShop, tab]);
+
+  useEffect(() => {
+    void store.restoreProfile();
+    const refresh = () => { if (store.account) void store.refreshShop(); };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [store]);
 
   useLayoutEffect(() => {
     if (modal) return;
@@ -82,7 +89,7 @@ export function App() {
             activate={(item) => setRecent((items) => [item, ...items.filter((previous) => previous !== item)])}
             startNew={() => setThread(newThread(threadCounter.current++))} /></div>
           <div className="layer tab-layer" hidden={selected !== 'browse'}><Browse store={store} /></div>
-          {store.accountShop && <div className="layer tab-layer" hidden={selected !== 'business'}><Business key={store.accountShop.owner_id} store={store} /></div>}
+          {store.accountShop && <div className="layer tab-layer" hidden={selected !== 'business'}><Business key={store.accountShop.id} store={store} /></div>}
           <div className="layer tab-layer" hidden={selected !== 'profile'}><Profile store={store} /></div>
         </main>
         <nav className="bottom-nav" aria-label="Main navigation">
@@ -93,6 +100,7 @@ export function App() {
                 aria-current={id === selected ? 'page' : undefined} onClick={() => {
                   if (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
                   setTab(id);
+                  if (id === 'business') void store.refreshShop();
                 }}>
                 <span className="relative"><Icon name={id === selected ? activeIcon : normal} size={21} />
                   {id === 'business' && store.hasUnseenShopApproval && <span className="tab-notification" aria-hidden="true" />}
@@ -153,7 +161,7 @@ function Modal({ type, close, closing, complete, children }: {
     }}><div className="modal-scrim" aria-hidden="true" />{children}</div>;
 }
 
-function RouteContent({ route, store, directAdmin }: { route: Route; store: DemoStore; directAdmin: boolean }) {
+function RouteContent({ route, store, directAdmin }: { route: Route; store: ApiStore; directAdmin: boolean }) {
   const nav = useNavigation();
   switch (route.type) {
     case 'results': return <Results store={store} result={route.result} />;

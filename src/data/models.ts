@@ -5,10 +5,11 @@ export type Availability = 'inStock' | 'outOfStock';
 export interface Account {
   id: number;
   email: string;
-  password: string;
   display_name: string;
-  admin?: boolean;
+  role: 'shopper' | 'admin';
 }
+
+export interface Category { id: number; name: string }
 
 export interface ShopInfo {
   name: string;
@@ -18,39 +19,65 @@ export interface ShopInfo {
   phone: string;
 }
 
-export interface Shop extends ShopInfo {
+export interface PublicShop {
   id: number;
-  owner_id: number;
-  review: Review;
-  review_note: string;
+  name: string;
+  address: string;
+  description: string | null;
+  contact_name: string | null;
+  phone: string | null;
+}
+
+export interface ShopRecord extends PublicShop {
+  review_status: Review;
+  review_note: string | null;
   hidden: boolean;
 }
 
-export interface ProductInfo {
+export interface OwnerShop extends ShopRecord { approval_unseen: boolean }
+
+export interface ProductSummary {
+  id: number;
   name: string;
   category_id: number;
   price: number | null;
-  description: string;
   photo: string | null;
-  photo_name?: string;
   availability: Availability | null;
 }
 
-export interface Product extends ProductInfo {
-  id: number;
+export interface ProductDetail extends ProductSummary { description: string }
+
+export interface Product extends ProductDetail {
   shop_id: number;
   publication: Publication;
   hidden: boolean;
+  photo_id: string | null;
+}
+
+export interface ProductInput {
+  name: string;
+  description: string;
+  category_id: number;
+  price: number;
+  availability: Availability | null;
+  photoId: string | null;
 }
 
 export interface Listing {
-  product: Product;
-  shop: Shop;
+  product: ProductSummary;
+  shop: Pick<PublicShop, 'id' | 'name'>;
 }
 
+export interface ListingDetail extends Listing { product: ProductDetail; shop: PublicShop }
+
 export interface SearchResult {
+  search_id: string;
   query: string;
-  ids: number[];
+  expires_at: string;
+  total_matches: number;
+  preview: Listing[];
+  reply: string;
+  reply_source: 'groq' | 'template';
 }
 
 export const availabilityLabels = {

@@ -1,4 +1,4 @@
-const bundled = import.meta.glob('../../assets/{account,browse,products}/*', {
+const bundled = import.meta.glob('../../assets/{account,browse}/*', {
   eager: true,
   query: '?url',
   import: 'default',

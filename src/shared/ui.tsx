@@ -68,6 +68,16 @@ export function ErrorMessage({ error }: { error?: string }) {
   return error ? <p role="alert" className="body-sm text-error">{error}</p> : null;
 }
 
+export function LoadStatus({ loading, error, retry, label = 'Loading…' }: {
+  loading?: boolean; error?: unknown; retry?: () => void; label?: string;
+}) {
+  if (error) return <div className="px-3 py-4 text-center">
+    <ErrorMessage error={messageFrom(error)} />
+    {retry && <Button variant="text" onClick={retry}>Try again</Button>}
+  </div>;
+  return loading ? <p className="body-sm py-5 text-center text-muted" role="status">{label}</p> : null;
+}
+
 export function messageFrom(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }

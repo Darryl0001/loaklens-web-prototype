@@ -1,33 +1,41 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { asset } from '../data/assets';
-import type { DemoStore } from '../data/demo_store';
-import { categories } from '../data/fixtures';
-import { formatPrice, resultCount } from '../data/models';
+import type { ApiStore } from '../data/api_store';
+import { formatPrice, resultCount, type Category } from '../data/models';
 import { Icon } from '../shared/icon';
 import { useNavigation } from '../shared/navigation';
-import { Empty, Heading, IconButton, ProductPhoto } from '../shared/ui';
+import { Empty, Heading, IconButton, LoadStatus, ProductPhoto } from '../shared/ui';
+import { useResource } from '../shared/use_resource';
 
-export function Browse({ store }: { store: DemoStore }) {
+const noCategories: Category[] = [];
+
+export function Browse({ store }: { store: ApiStore }) {
   const nav = useNavigation();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<number>();
-  const listings = store.browse(query, category);
+  const categories = useResource('categories', (signal) => store.categories(signal));
+  const products = useResource(JSON.stringify([query.trim(), category]),
+    (signal) => store.browse(query.trim(), category, undefined, signal),
+    { revision: store.catalogRevision, delay: query.trim() ? 200 : 0 });
+  const listings = products.data ?? [];
 
   return <section className="scroll-region browse mx-auto w-full max-w-[960px]" aria-label="Browse products">
     <div className="px-5 pt-6 pb-3">
       <Heading>Browse</Heading>
       <div className="search-field mt-[17px]">
         <Icon name="search_rounded" className="mx-3 text-muted" />
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products" aria-label="Search products" enterKeyHint="search" />
+        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products" aria-label="Search products" enterKeyHint="search" maxLength={200} />
         {query && <IconButton icon="close_rounded" label="Clear search" onClick={() => setQuery('')} />}
       </div>
-      <CategoryFilters category={category} select={setCategory} />
+      <CategoryFilters categories={categories.data ?? noCategories} category={category} select={setCategory} />
+      {Boolean(categories.error) && <LoadStatus error={categories.error} retry={categories.retry} />}
       {!query.trim() && category === undefined && <div className="browse-banner mt-2">
         <h2>Good finds are closer than you&nbsp;think</h2>
         <img src={asset('assets/browse/nearby-finds.png')} alt="" />
       </div>}
-      <p className="mt-3.5 text-muted" aria-live="polite">{resultCount(listings.length)}</p>
+      {products.data && <p className="mt-3.5 text-muted" aria-live="polite">{resultCount(listings.length)}</p>}
     </div>
+    <LoadStatus loading={products.loading && !products.data} error={products.error} retry={products.retry} label="Loading products…" />
     {listings.length ? <div className="browse-grid">
       {listings.map(({ product, shop }) => <button type="button" className="browse-card" key={product.id} onClick={() => nav.open({ type: 'product', id: product.id })}>
         <div className="browse-photo">
@@ -41,11 +49,11 @@ export function Browse({ store }: { store: DemoStore }) {
           <span className={`title-md mt-auto truncate ${product.price === null ? 'font-normal text-muted' : 'font-bold'}`}>{formatPrice(product.price)}</span>
         </div>
       </button>)}
-    </div> : <Empty>No products match these filters.</Empty>}
+    </div> : products.data && <Empty>No products match these filters.</Empty>}
   </section>;
 }
 
-function CategoryFilters({ category, select }: { category?: number; select: (id?: number) => void }) {
+function CategoryFilters({ categories, category, select }: { categories: Category[]; category?: number; select: (id?: number) => void }) {
   const list = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState(0);
   const [scroll, setScroll] = useState({ max: 0, thumb: 100 });
@@ -59,7 +67,7 @@ function CategoryFilters({ category, select }: { category?: number; select: (id?
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [categories]);
 
   return <div className="category-strip mt-3">
     <div className="categories" aria-label="Categories" ref={list} onScroll={(event) => setPosition(event.currentTarget.scrollLeft)}>

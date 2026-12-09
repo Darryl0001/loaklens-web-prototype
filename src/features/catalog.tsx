@@ -1,21 +1,29 @@
 import { useRef, type PointerEvent } from 'react';
-import type { DemoStore } from '../data/demo_store';
-import { availabilityLabel, formatPrice, resultCount, type Product, type SearchResult, type Shop } from '../data/models';
+import { isStatus } from '../data/api';
+import type { ApiStore } from '../data/api_store';
+import { availabilityLabel, formatPrice, resultCount, type Listing, type ProductDetail, type SearchResult, type PublicShop } from '../data/models';
 import { Icon } from '../shared/icon';
 import { useNavigation } from '../shared/navigation';
 import { ProductRows } from '../shared/product_rows';
-import { AppBar, Button, Empty, Heading, IconButton, PageList, ProductPhoto, Status } from '../shared/ui';
+import { AppBar, Button, Empty, ErrorMessage, Heading, IconButton, LoadStatus, PageList, ProductPhoto, Status } from '../shared/ui';
+import { useAction } from '../shared/use_action';
+import { useResource } from '../shared/use_resource';
 
-export function FavoriteButton({ store, id }: { store: DemoStore; id: number }) {
-  const saved = store.isFavorite(id);
-  return <IconButton icon={saved ? 'favorite_rounded' : 'favorite_border_rounded'}
+export function FavoriteButton({ store, listing }: { store: ApiStore; listing: Listing }) {
+  const save = useAction();
+  const saved = store.isFavorite(listing.product.id);
+  return <div className="relative"><IconButton icon={saved ? 'favorite_rounded' : 'favorite_border_rounded'}
     label={saved ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={saved}
-    className={saved ? 'text-accent' : ''} onClick={() => store.toggleFavorite(id)} />;
+    disabled={save.pending} className={saved ? 'text-accent' : ''}
+    onClick={() => void save.run(() => store.toggleFavorite(listing))} />
+    {save.error && <div className="absolute top-full right-0 z-10 w-54 rounded-xl bg-white p-3 shadow-md"><ErrorMessage error={save.error} /></div>}
+  </div>;
 }
 
-export function Preview({ store, id }: { store: DemoStore; id: number }) {
+export function Preview({ store, id }: { store: ApiStore; id: number }) {
   const nav = useNavigation();
-  const listing = store.publicListing(id);
+  const record = useResource(String(id), (signal) => store.publicListing(id, signal), { revision: store.catalogRevision });
+  const listing = record.data;
   const product = listing?.product;
   const sheet = useRef<HTMLDivElement>(null);
   const drag = useRef<{ pointer: number; startY: number; startTime: number; offset?: number } | null>(null);
@@ -69,7 +77,7 @@ export function Preview({ store, id }: { store: DemoStore; id: number }) {
     </button>
     <header className="flex shrink-0 items-center pb-2 pr-3 pl-5">
       <h2 className="title-lg line-clamp-2 grow">{product?.name ?? 'Product preview'}</h2>
-      {product && <FavoriteButton store={store} id={id} />}
+      {listing && <FavoriteButton store={store} listing={listing} />}
       <IconButton label="Close preview" icon="close_rounded" className="text-muted" onClick={nav.back} />
     </header>
     {listing && product ? <>
@@ -83,19 +91,31 @@ export function Preview({ store, id }: { store: DemoStore; id: number }) {
         <p className="mt-2.5 line-clamp-3">{product.description}</p>
       </div>
       <div className="shrink-0 px-5"><Button icon="open_in_full_rounded" className="w-full" onClick={() => nav.replace({ type: 'product', id })}>Full details</Button></div>
-    </> : <Empty>This listing is no longer available.</Empty>}
+    </> : record.loading || record.error ? <LoadStatus {...record} label="Loading product…" />
+      : <Empty>This listing is no longer available.</Empty>}
   </div>;
 }
 
-export function Results({ store, result }: { store: DemoStore; result: SearchResult }) {
+export function Results({ store, result }: { store: ApiStore; result: SearchResult }) {
   const nav = useNavigation();
-  const listings = store.resolve(result);
+  const refresh = useAction();
+  const records = useResource(result.search_id, (signal) => store.searchResults(result.search_id, signal), { revision: store.catalogRevision });
+  const listings = records.data ?? [];
+  const expired = isStatus(records.error, 404, 410);
   return <>
     <AppBar title="Search results" back={nav.back} />
     <div className="scroll-region"><PageList>
-      <Heading subtitle={resultCount(listings.length)}>“{result.query}”</Heading>
-      <div className="mt-[22px]">{listings.length ? <ProductRows mode="thumbnails" listings={listings} open={(id) => nav.open({ type: 'product', id })} />
-        : <Empty>These listings are no longer available.</Empty>}</div>
+      <Heading subtitle={records.data ? resultCount(listings.length) : undefined}>“{result.query}”</Heading>
+      <div className="mt-[22px]">
+        {expired ? <div className="text-center">
+          <Empty>This search has expired.</Empty>
+          <Button variant="outline" disabled={refresh.pending} onClick={() => void refresh.run(async () => {
+            nav.replace({ type: 'results', result: await store.search(result.query) });
+          })}>Search again</Button><ErrorMessage error={refresh.error} />
+        </div> : records.loading || records.error ? <LoadStatus {...records} label="Loading results…" />
+          : listings.length ? <ProductRows mode="thumbnails" listings={listings} open={(id) => nav.open({ type: 'product', id })} />
+            : <Empty>These listings are no longer available.</Empty>}
+      </div>
     </PageList></div>
   </>;
 }
@@ -106,7 +126,7 @@ function ShopBadge({ large = false }: { large?: boolean }) {
   </span>;
 }
 
-function ContactCard({ shop, preview = false }: { shop: Shop; preview?: boolean }) {
+function ContactCard({ shop, preview = false }: { shop: PublicShop; preview?: boolean }) {
   return <section className={preview ? 'body-sm rounded-[14px] bg-panel p-3.5' : 'rounded-2xl bg-panel px-5 pt-3.5 pb-3'}>
     {preview && <h2 className="title-md mb-2 flex items-center gap-2.5"><ShopBadge />{shop.name}</h2>}
     <p className={`flex ${preview ? 'gap-2' : 'gap-3'}`}><Icon name="location_on_outlined" size={preview ? 16 : 20} className="mt-0.5 text-muted" />{shop.address}</p>
@@ -118,7 +138,7 @@ function ContactCard({ shop, preview = false }: { shop: Shop; preview?: boolean 
   </section>;
 }
 
-function ProductSummary({ product }: { product: Product }) {
+function ProductSummary({ product }: { product: ProductDetail }) {
   return <div className="summary mx-2 space-y-2.5">
     <div className="summary-heading">
       <h1>{product.name}</h1>
@@ -132,12 +152,13 @@ function ProductSummary({ product }: { product: Product }) {
   </div>;
 }
 
-export function ProductPage({ store, id }: { store: DemoStore; id: number }) {
+export function ProductPage({ store, id }: { store: ApiStore; id: number }) {
   const nav = useNavigation();
-  const listing = store.publicListing(id);
+  const record = useResource(String(id), (signal) => store.publicListing(id, signal), { revision: store.catalogRevision });
+  const listing = record.data;
   const photo = listing?.product.photo;
   return <section className="catalog-frame">
-    <AppBar title="Product details" back={nav.back} centered warm={!!photo} action={listing && <FavoriteButton store={store} id={id} />} />
+    <AppBar title="Product details" back={nav.back} centered warm={!!photo} action={listing && <FavoriteButton store={store} listing={listing} />} />
     {listing ? <div className="scroll-region"><div className="relative flow-root">
       {photo && <div className="product-hero"><ProductPhoto path={photo} name={listing.product.name} /></div>}
       <div className={`product-sheet ${photo ? 'product-sheet-with-photo' : ''}`}>
@@ -145,14 +166,18 @@ export function ProductPage({ store, id }: { store: DemoStore; id: number }) {
         <div className="mt-[18px]"><ContactCard shop={listing.shop} preview /></div>
         <Button className="mt-4 w-full" onClick={() => nav.open({ type: 'shop', id: listing.shop.id })}>View shop profile</Button>
       </div>
-    </div></div> : <Empty>This listing is no longer available.</Empty>}
+    </div></div> : record.loading || record.error ? <LoadStatus {...record} label="Loading product…" />
+      : <Empty>This listing is no longer available.</Empty>}
   </section>;
 }
 
-export function ShopPage({ store, id }: { store: DemoStore; id: number }) {
+export function ShopPage({ store, id }: { store: ApiStore; id: number }) {
   const nav = useNavigation();
-  const shop = store.publicShop(id);
-  const listings = store.browse('', undefined, id);
+  const record = useResource(String(id), (signal) => store.publicShop(id, signal), { revision: store.catalogRevision });
+  const products = useResource(record.data ? String(id) : null, (signal) => store.browse('', undefined, id, signal),
+    { revision: store.catalogRevision });
+  const shop = record.data;
+  const listings = products.data ?? [];
   return <section className="catalog-frame">
     <AppBar title="Shop profile" back={nav.back} centered warm />
     {shop ? <div className="scroll-region">
@@ -161,9 +186,11 @@ export function ShopPage({ store, id }: { store: DemoStore; id: number }) {
         {!!shop.description && <p className="body-lg mx-1 mb-5">{shop.description}</p>}
         <ContactCard shop={shop} />
         <h2 className="head-sm mt-7 mb-1.5 font-bold">Products</h2>
-        {listings.length ? <ProductRows mode="shop" listings={listings} open={(productId) => nav.open({ type: 'product', id: productId })} />
+        {products.loading || products.error ? <LoadStatus {...products} label="Loading products…" />
+          : listings.length ? <ProductRows mode="shop" listings={listings} open={(productId) => nav.open({ type: 'product', id: productId })} />
           : <Empty>This shop has no public products yet.</Empty>}
       </div></div>
-    </div> : <Empty>This shop is no longer available.</Empty>}
+    </div> : record.loading || record.error ? <LoadStatus {...record} label="Loading shop…" />
+      : <Empty>This shop is no longer available.</Empty>}
   </section>;
 }

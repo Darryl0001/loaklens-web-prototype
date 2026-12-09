@@ -1,15 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { DemoStore } from '../data/demo_store';
+import type { ApiStore } from '../data/api_store';
 import type { SearchResult } from '../data/models';
 import { Icon, type IconName } from '../shared/icon';
 import { useNavigation } from '../shared/navigation';
 import { ProductRows } from '../shared/product_rows';
-import { Button, IconButton, PageList } from '../shared/ui';
+import { Button, IconButton, PageList, messageFrom } from '../shared/ui';
 
 interface Turn {
   query: string;
   result?: SearchResult;
-  failed?: boolean;
+  failed?: string;
 }
 
 export interface Thread {
@@ -30,7 +30,7 @@ const prompts: { text: string; icon: IconName }[] = [
 ];
 
 export function Chat({ store, thread, activate, startNew }: {
-  store: DemoStore; thread: Thread; activate: (thread: Thread) => void; startNew: () => void;
+  store: ApiStore; thread: Thread; activate: (thread: Thread) => void; startNew: () => void;
 }) {
   const nav = useNavigation();
   return <section className="chat mx-auto flex size-full max-w-[720px] flex-col">
@@ -42,7 +42,7 @@ export function Chat({ store, thread, activate, startNew }: {
   </section>;
 }
 
-function Conversation({ store, thread, activate }: { store: DemoStore; thread: Thread; activate: (thread: Thread) => void }) {
+function Conversation({ store, thread, activate }: { store: ApiStore; thread: Thread; activate: (thread: Thread) => void }) {
   const nav = useNavigation();
   const [draft, setDraft] = useState(thread.draft);
   const [, redraw] = useState(0);
@@ -72,8 +72,8 @@ function Conversation({ store, thread, activate }: { store: DemoStore; thread: T
     redraw((value) => value + 1);
     try {
       turn.result = await store.search(turn.query);
-    } catch {
-      turn.failed = true;
+    } catch (error) {
+      turn.failed = messageFrom(error);
     }
     follow.current = true;
     redraw((value) => value + 1);
@@ -100,21 +100,21 @@ function Conversation({ store, thread, activate }: { store: DemoStore; thread: T
     {thread.turns.length ? <div ref={scroll} className="scroll-region" onScroll={(event) => { thread.scroll = event.currentTarget.scrollTop; }}>
       <PageList>
         {thread.turns.map((turn, index) => {
-          const listings = turn.result ? store.resolve(turn.result) : [];
-          const count = listings.length;
+          const result = turn.result;
+          const count = result?.total_matches ?? 0;
           let message = 'Searching…';
-          if (turn.failed) message = 'Search couldn’t load.';
-          else if (turn.result) message = count === 1 ? '1 match' : count ? `${count} matches`
-            : turn.result.ids.length ? 'These listings are no longer available.' : 'No matches found.';
+          if (turn.failed) message = turn.failed;
+          else if (result) message = count === 1 ? '1 match' : count ? `${count} matches` : 'No matches found.';
           return <article key={index} className="mb-6">
             <div className="ml-auto mb-3 w-fit max-w-[480px] rounded-2xl bg-panel px-3.5 py-2.5">{turn.query}</div>
             <p className="body-sm flex items-center gap-2 text-muted" aria-live="polite">
               {!turn.failed && !turn.result && <span className="size-[13px] animate-spin rounded-full border-2 border-accent border-r-transparent" />}{message}
             </p>
-            {!!count && <ProductRows listings={listings.slice(0, 3)} open={(id) => nav.open({ type: 'preview', id })} />}
-            {turn.result && count > 3 && <Button variant="text" onClick={() => nav.open({ type: 'results', result: turn.result! })}>View all results</Button>}
-            {turn.result && !count && <Button variant="text" onClick={() => edit(turn.query)}>Edit search</Button>}
-            {turn.failed && <Button variant="text" disabled={busy} onClick={() => { turn.failed = false; void load(turn); }}>Retry</Button>}
+            {result?.reply_source === 'groq' && <p className="mt-1 mb-2">{result.reply}</p>}
+            {!!result?.preview.length && <ProductRows listings={result.preview} open={(id) => nav.open({ type: 'preview', id })} />}
+            {result && count > 3 && <Button variant="text" onClick={() => nav.open({ type: 'results', result })}>View all results</Button>}
+            {result && !count && <Button variant="text" onClick={() => edit(turn.query)}>Edit search</Button>}
+            {turn.failed && <Button variant="text" disabled={busy} onClick={() => { turn.failed = undefined; void load(turn); }}>Retry</Button>}
           </article>;
         })}
       </PageList>
@@ -133,7 +133,7 @@ function Conversation({ store, thread, activate }: { store: DemoStore; thread: T
     </div>}
     <form className="composer" onSubmit={(event) => { event.preventDefault(); send(draft); }}>
       <div className="composer-field">
-        <textarea ref={input} value={draft} rows={1} aria-label="Search local products" placeholder="Search local products"
+        <textarea ref={input} value={draft} rows={1} maxLength={500} aria-label="Search local products" placeholder="Search local products"
           onChange={(event) => updateDraft(event.target.value)} autoCapitalize="sentences" enterKeyHint="send"
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
